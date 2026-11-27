@@ -89,7 +89,7 @@ if st.sidebar.button('Limpar seleção'):
 # A pesquisa filtra a lista de opções sem remover linhas já selecionadas.
 opcoes = [i for i in ids if i in visiveis or i in st.session_state.selecionadas]
 linhas = st.sidebar.multiselect('Linhas a exibir', opcoes, format_func=rotulo, key='selecionadas')
-intervalo = st.sidebar.slider('Intervalo entre consultas (segundos)', 30, 120, 30)
+intervalo = st.sidebar.slider('Intervalo entre consultas (segundos)', min_value=2, max_value=120, value=30, step=1)
 st.sidebar.caption(f'{len(linhas)} de {len(ids)} linhas selecionadas')
 with st.expander(f'Catálogo completo — {len(ids)} linhas'):
     st.dataframe(pd.DataFrame([{'ID': i, 'Descrição': catalogo[i]['descricao'], 'Destino': catalogo[i]['destino']} for i in ids]), hide_index=True)
