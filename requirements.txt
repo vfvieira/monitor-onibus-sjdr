@@ -1,0 +1,7 @@
+numpy>=2.0,<3
+pandas>=2.2.2
+pyarrow>=17.0.0
+requests>=2.31.0
+folium>=0.16.0
+streamlit>=1.37.0
+streamlit-folium>=0.22.0
