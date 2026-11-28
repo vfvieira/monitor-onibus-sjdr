@@ -98,6 +98,26 @@ if not linhas:
     st.stop()
 
 
+# A visualização é individual para cada sessão do Streamlit.
+if 'monitor_zoom' not in st.session_state:
+    st.session_state.monitor_zoom = 13
+if 'monitor_centro' not in st.session_state:
+    st.session_state.monitor_centro = CENTRO.copy()
+
+
+def guardar_visualizacao():
+    estado = st.session_state.get('mapa') or {}
+    zoom = estado.get('zoom')
+    centro = estado.get('center')
+    if isinstance(zoom, (int, float)) and 0 <= zoom <= 22:
+        st.session_state.monitor_zoom = zoom
+    if isinstance(centro, dict):
+        lat, lon = centro.get('lat'), centro.get('lng')
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                st.session_state.monitor_centro = [lat, lon]
+
+
 @st.fragment(run_every=intervalo)
 def painel():
     with ThreadPoolExecutor(max_workers=min(4, len(linhas))) as executor:
@@ -117,7 +137,14 @@ def painel():
     folium.LayerControl().add_to(mapa)
     st.metric('Posições retornadas', len(dados))
     st.caption('Última consulta: ' + datetime.now().astimezone().isoformat(timespec='seconds'))
-    st_folium(mapa, height=600, use_container_width=True, returned_objects=[], key='mapa')
+    # center e zoom são atualizados sem alterar a configuração inicial do mapa.
+    st_folium(
+        mapa, height=600, use_container_width=True,
+        returned_objects=['zoom', 'center'], key='mapa',
+        center=tuple(st.session_state.monitor_centro),
+        zoom=st.session_state.monitor_zoom,
+        on_change=guardar_visualizacao,
+    )
     st.dataframe(pd.DataFrame(dados), use_container_width=True)
     with st.expander('Respostas originais da API'):
         for linha, _, bruto, erro in resultados:
