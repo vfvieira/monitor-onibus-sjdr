@@ -130,10 +130,6 @@ def painel():
             texto = f"<b>{escape(catalogo[linha]['descricao'])}</b><br>Destino: {escape(catalogo[linha]['destino'])}<br>ID: {linha}<br>Veículo: {escape(str(r['veiculo']))}<br>Data da posição: {escape(str(r['data_posicao']))}"
             folium.Marker([r['latitude'], r['longitude']], popup=folium.Popup(texto, max_width=300), tooltip=escape(rotulo(linha)), icon=folium.Icon(color=CORES[ids.index(linha) % len(CORES)], icon='bus', prefix='fa')).add_to(grupo)
         grupo.add_to(mapa)
-        if erro:
-            st.warning(f'{rotulo(linha)}: {erro}')
-        elif not registros:
-            st.info(f'{rotulo(linha)}: nenhuma posição reconhecida; consulte o JSON bruto.')
     folium.LayerControl().add_to(mapa)
     st.metric('Posições retornadas', len(dados))
     st.caption('Última consulta: ' + datetime.now().astimezone().isoformat(timespec='seconds'))
@@ -146,7 +142,18 @@ def painel():
         on_change=guardar_visualizacao,
     )
     st.dataframe(pd.DataFrame(dados), use_container_width=True)
-    with st.expander('Respostas originais da API'):
+    # Os avisos ficam abaixo do mapa e da tabela, recolhidos por padrão.
+    ocorrencias = [(linha, erro) for linha, registros, _, erro in resultados
+                   if erro or not registros]
+    with st.expander(f'Avisos e ocorrências das consultas ({len(ocorrencias)})', expanded=False):
+        if not ocorrencias:
+            st.success('Nenhuma ocorrência na última consulta.')
+        for linha, erro in ocorrencias:
+            if erro:
+                st.warning(f'{rotulo(linha)}: {erro}')
+            else:
+                st.info(f'{rotulo(linha)}: nenhuma posição reconhecida; consulte o JSON bruto.')
+    with st.expander('Respostas originais da API', expanded=False):
         for linha, _, bruto, erro in resultados:
             st.write(f'Linha {linha}')
             if erro:
