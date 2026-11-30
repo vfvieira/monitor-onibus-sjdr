@@ -82,6 +82,10 @@ busca = st.sidebar.text_input('Pesquisar descrição, destino ou ID')
 visiveis = [i for i in ids if busca.casefold() in rotulo(i).casefold()]
 if 'selecionadas' not in st.session_state:
     st.session_state.selecionadas = [6] if 6 in ids else []
+# Aplicar remoções antes de instanciar o widget (rerun completo).
+pendentes = st.session_state.pop('monitor_remover', [])
+if pendentes:
+    st.session_state.selecionadas = [i for i in st.session_state.selecionadas if i not in pendentes]
 if st.sidebar.button('Selecionar todas'):
     st.session_state.selecionadas = ids.copy()
 if st.sidebar.button('Limpar seleção'):
@@ -94,8 +98,7 @@ st.sidebar.caption(f'{len(linhas)} de {len(ids)} linhas selecionadas')
 with st.expander(f'Catálogo completo — {len(ids)} linhas'):
     st.dataframe(pd.DataFrame([{'ID': i, 'Descrição': catalogo[i]['descricao'], 'Destino': catalogo[i]['destino']} for i in ids]), hide_index=True)
 if not linhas:
-    st.info('Selecione pelo menos uma linha para iniciar o monitoramento.')
-    st.stop()
+    st.info('Nenhuma linha selecionada. Selecione uma linha para iniciar ou retomar o monitoramento.')
 
 
 # A visualização é individual para cada sessão do Streamlit.
@@ -118,13 +121,36 @@ def guardar_visualizacao():
                 st.session_state.monitor_centro = [lat, lon]
 
 
-@st.fragment(run_every=intervalo)
+@st.fragment(run_every=intervalo if linhas else None)
 def painel():
-    with ThreadPoolExecutor(max_workers=min(4, len(linhas))) as executor:
-        resultados = list(executor.map(coletar, linhas))
-    dados = [{**r, **catalogo[linha]} for linha, registros, _, _ in resultados for r in registros]
+    # Reutilizar o ciclo que causou a remoção no rerun completo, sem nova consulta.
+    resultados = st.session_state.pop('monitor_ciclo_remocao', None)
+    if resultados is None:
+        if linhas:
+            with ThreadPoolExecutor(max_workers=min(4, len(linhas))) as executor:
+                resultados = list(executor.map(coletar, linhas))
+            st.session_state.monitor_hora = datetime.now().astimezone().isoformat(timespec='seconds')
+            removidas = [linha for linha, registros, _, erro in resultados
+                         if erro is None and not registros]
+            if removidas:
+                st.session_state.monitor_remover = removidas
+                st.session_state.monitor_ciclo_remocao = resultados
+                st.rerun(scope='app')
+        else:
+            resultados = []
+    # Manter o diagnóstico das remoções disponível mesmo nos ciclos seguintes.
+    historico = st.session_state.setdefault('monitor_removidas', {})
+    for linha, registros, bruto, erro in resultados:
+        if erro is None and not registros and linha not in linhas:
+            historico[linha] = {'hora': st.session_state.get('monitor_hora', '—'), 'bruto': bruto}
+        elif linha in linhas:
+            historico.pop(linha, None)
+
+    dados = [{**r, **catalogo[linha]} for linha, registros, _, _ in resultados for r in registros if linha in linhas]
     mapa = folium.Map(location=CENTRO, zoom_start=13, control_scale=True)
     for i, (linha, registros, bruto, erro) in enumerate(resultados):
+        if linha not in linhas:
+            continue
         grupo = folium.FeatureGroup(name=escape(rotulo(linha)) + f' ({len(registros)} posições)')
         for r in registros:
             texto = f"<b>{escape(catalogo[linha]['descricao'])}</b><br>Destino: {escape(catalogo[linha]['destino'])}<br>ID: {linha}<br>Veículo: {escape(str(r['veiculo']))}<br>Data da posição: {escape(str(r['data_posicao']))}"
@@ -132,7 +158,7 @@ def painel():
         grupo.add_to(mapa)
     folium.LayerControl().add_to(mapa)
     st.metric('Posições retornadas', len(dados))
-    st.caption('Última consulta: ' + datetime.now().astimezone().isoformat(timespec='seconds'))
+    st.caption('Última consulta: ' + st.session_state.get('monitor_hora', 'Ainda não realizada'))
     # center e zoom são atualizados sem alterar a configuração inicial do mapa.
     st_folium(
         mapa, height=600, use_container_width=True,
@@ -153,6 +179,11 @@ def painel():
                 st.warning(f'{rotulo(linha)}: {erro}')
             else:
                 st.info(f'{rotulo(linha)}: nenhuma posição reconhecida; consulte o JSON bruto.')
+    with st.expander(f'Linhas removidas automaticamente ({len(historico)})', expanded=False):
+        st.caption('Estas linhas podem ser selecionadas novamente na barra lateral.')
+        for linha, info in historico.items():
+            st.write(f'{rotulo(linha)} — nenhuma posição reconhecida em {info["hora"]}.')
+            st.json(info['bruto'])
     with st.expander('Respostas originais da API', expanded=False):
         for linha, _, bruto, erro in resultados:
             st.write(f'Linha {linha}')
